@@ -245,6 +245,65 @@ describe('other fromRDF tests', () => {
   });
 });
 
+describe('type-scoped contexts in arrays', () => {
+  it('keeps parent and type mappings separate across siblings', async () => {
+    const input = {
+      '@context': {
+        A: {'@id': 'urn:A', '@context': {value: 'urn:a'}},
+        B: {'@id': 'urn:B', '@context': {value: 'urn:b'}},
+        value: 'urn:outer',
+        child: 'urn:child'
+      },
+      '@graph': [
+        {'@type': 'A', value: 1},
+        {'@type': 'A', value: 2, child: {value: 3}},
+        {'@type': 'B', value: 4},
+        {value: 5}
+      ]
+    };
+    const nodes = await jsonld.expand(input);
+    assert.deepStrictEqual(nodes, [
+      {'@type': ['urn:A'], 'urn:a': [{'@value': 1}]},
+      {'@type': ['urn:A'], 'urn:a': [{'@value': 2}],
+        'urn:child': [{'urn:outer': [{'@value': 3}]}]},
+      {'@type': ['urn:B'], 'urn:b': [{'@value': 4}]},
+      {'urn:outer': [{'@value': 5}]}
+    ]);
+  });
+
+  it('resolves the same scope against each local vocabulary', async () => {
+    const input = {
+      '@context': {T: {'@id': 'urn:T', '@context': {}}},
+      '@graph': ['urn:first:', 'urn:second:'].map(vocab => ({
+        '@context': {'@vocab': vocab}, '@type': 'T', value: 1
+      }))
+    };
+    const nodes = await jsonld.expand(input);
+    assert.deepStrictEqual(nodes, [
+      {'@type': ['urn:T'], 'urn:first:value': [{'@value': 1}]},
+      {'@type': ['urn:T'], 'urn:second:value': [{'@value': 1}]}
+    ]);
+  });
+
+  it('preserves warnings for each use of a type scope', async () => {
+    const input = {
+      '@context': {
+        T: {'@id': 'urn:T', '@context': {'@language': 'not_valid'}}
+      },
+      '@graph': [{'@type': 'T'}, {'@type': 'T'}]
+    };
+    const warnings = [];
+    await jsonld.expand(input, {
+      eventHandler: ({event, next}) => {
+        warnings.push(event.code);
+        next();
+      }
+    });
+    // Once during validation and once per sibling.
+    assert.deepStrictEqual(warnings, Array(3).fill('invalid @language value'));
+  });
+});
+
 describe('loading multiple levels of contexts', () => {
   const documentLoader = url => {
     if(url === 'https://example.com/context1') {
