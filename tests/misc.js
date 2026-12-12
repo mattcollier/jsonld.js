@@ -245,6 +245,35 @@ describe('other fromRDF tests', () => {
   });
 });
 
+describe('property expansion', () => {
+  it('re-expands earlier keys after a type scope change', async () => {
+    const input = {
+      '@context': {
+        name: 'urn:outer',
+        type: '@type',
+        T: {'@id': 'urn:T', '@context': {name: 'urn:inner'}}
+      },
+      name: 'Alice',
+      type: 'T'
+    };
+    assert.deepStrictEqual(await jsonld.expand(input), [{
+      '@type': ['urn:T'], 'urn:inner': [{'@value': 'Alice'}]
+    }]);
+  });
+
+  it('uses the nested keys when expanding @nest', async () => {
+    const input = {
+      '@context': {ex: 'https://example.org/', name: 'ex:name'},
+      '@nest': {'ex:other': 'nested'},
+      name: 'outer'
+    };
+    assert.deepStrictEqual(await jsonld.expand(input), [{
+      'https://example.org/name': [{'@value': 'outer'}],
+      'https://example.org/other': [{'@value': 'nested'}]
+    }]);
+  });
+});
+
 describe('type-scoped contexts in arrays', () => {
   it('keeps parent and type mappings separate across siblings', async () => {
     const input = {
