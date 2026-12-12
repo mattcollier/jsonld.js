@@ -271,6 +271,26 @@ describe('type-scoped contexts in arrays', () => {
     ]);
   });
 
+  it('isolates local definitions after reverting a type scope', async () => {
+    const nodes = await jsonld.expand({
+      '@context': {
+        A: {'@id': 'urn:A', '@context': {value: 'urn:scoped'}},
+        child: 'urn:child', value: 'urn:outer'
+      },
+      '@type': 'A',
+      child: [
+        {'@context': {'@protected': true, value: 'urn:local'}, value: 1},
+        {value: 2},
+        {'@context': null, 'urn:explicit': 3}
+      ]
+    });
+    assert.deepStrictEqual(nodes[0]['urn:child'], [
+      {'urn:local': [{'@value': 1}]},
+      {'urn:outer': [{'@value': 2}]},
+      {'urn:explicit': [{'@value': 3}]}
+    ]);
+  });
+
   it('resolves the same scope against each local vocabulary', async () => {
     const input = {
       '@context': {T: {'@id': 'urn:T', '@context': {}}},
