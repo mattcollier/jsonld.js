@@ -382,6 +382,52 @@ describe('type-scoped contexts across expansions', () => {
     }
   });
 
+  it('isolates nested type scopes after reverting to different parents',
+    async () => {
+      const context = {
+        Outer: {'@id': 'urn:Outer', '@context': {'@vocab': 'urn:outer:'}},
+        Inner: {'@id': 'urn:Inner', '@context': {v: {'@type': '@id'}}},
+        child: 'urn:child',
+        other: {'@id': 'urn:other', '@context': {'@vocab': 'urn:property:'}}
+      };
+      const child = {'@type': 'Inner', v: 'urn:x'};
+      const expected = vocab => ({
+        '@type': ['urn:Inner'], [vocab + 'v']: [{'@id': 'urn:x'}]
+      });
+      for(const vocab of ['urn:a:', 'urn:b:', 'urn:a:', 'urn:b:']) {
+        const [node] = await jsonld.expand({
+          '@context': {...context, '@vocab': vocab},
+          '@type': 'Outer',
+          child: [child, {...child, '@context': {'@vocab': 'urn:local:'}}],
+          other: child
+        });
+        assert.deepStrictEqual(node['urn:child'], [
+          expected(vocab), expected('urn:local:')
+        ]);
+        assert.deepStrictEqual(node['urn:other'], [expected('urn:property:')]);
+      }
+    });
+
+  it('retires nested scope keys when the parent becomes public', async () => {
+    const context = {
+      '@vocab': 'urn:initial:',
+      Outer: {'@id': 'urn:Outer', '@context': {child: 'urn:child'}},
+      Inner: {'@id': 'urn:Inner', '@context': {v: {'@type': '@id'}}}
+    };
+    const input = {
+      '@context': context, '@type': 'Outer',
+      child: {'@type': 'Inner', v: 'urn:x'}
+    };
+    await jsonld.expand(input);
+    const initial = await jsonld.processContext(null, null);
+    const parent = await jsonld.processContext(initial, context);
+    parent['@vocab'] = 'urn:changed:';
+    const [node] = await jsonld.expand(input);
+    assert.deepStrictEqual(node['urn:child'], [
+      {'@type': ['urn:Inner'], 'urn:changed:v': [{'@id': 'urn:x'}]}
+    ]);
+  });
+
   it('uses the current loader for nested remote definitions', async () => {
     const url = 'https://example.org/child';
     const input = {
