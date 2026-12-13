@@ -352,6 +352,75 @@ describe('inherited protected terms', () => {
     });
 });
 
+describe('type-scoped contexts across expansions', () => {
+  it('resolves a shared definition against each parent', async () => {
+    const T = {'@id': 'urn:T', '@context': {v: {'@type': '@id'}}};
+    for(const vocab of ['urn:a:', 'urn:b:', 'urn:a:', 'urn:b:']) {
+      const nodes = await jsonld.expand({
+        '@context': {'@vocab': vocab, T}, '@type': 'T', v: 'urn:x'
+      });
+      assert.deepStrictEqual(nodes, [
+        {'@type': ['urn:T'], [vocab + 'v']: [{'@id': 'urn:x'}]}
+      ]);
+    }
+  });
+
+  it('honors changes to a publicly returned parent', async () => {
+    const context = {
+      '@vocab': 'urn:before:',
+      T: {'@id': 'urn:T', '@context': {v: {'@type': '@id'}}}
+    };
+    const input = {'@context': context, '@type': 'T', v: 'urn:x'};
+    await jsonld.expand(input);
+    const initial = await jsonld.processContext(null, null);
+    const parent = await jsonld.processContext(initial, context);
+    for(const vocab of ['urn:after:', 'urn:again:']) {
+      parent['@vocab'] = vocab;
+      assert.deepStrictEqual(await jsonld.expand(input), [
+        {'@type': ['urn:T'], [vocab + 'v']: [{'@id': 'urn:x'}]}
+      ]);
+    }
+  });
+
+  it('uses the current loader for nested remote definitions', async () => {
+    const url = 'https://example.org/child';
+    const input = {
+      '@context': {
+        T: {'@id': 'urn:T', '@context': {
+          child: {'@id': 'urn:child', '@context': url}
+        }}
+      },
+      '@type': 'T'
+    };
+    const expand = context => jsonld.expand(input, {
+      documentLoader: () => ({
+        documentUrl: url, document: {'@context': context}
+      })
+    });
+    await expand({label: 'urn:label'});
+    await assert.rejects(expand({bad: 42}),
+      e => e.details.code === 'invalid scoped context');
+  });
+
+  it('delivers warnings to each expansion handler', async () => {
+    const input = {
+      '@context': {
+        T: {'@id': 'urn:warn', '@context': {'@language': 'not_valid'}}
+      },
+      '@type': 'T'
+    };
+    await jsonld.expand(input);
+    const warnings = [];
+    await jsonld.expand(input, {
+      eventHandler: ({event, next}) => {
+        warnings.push(event.code);
+        next();
+      }
+    });
+    assert.deepStrictEqual(warnings, Array(2).fill('invalid @language value'));
+  });
+});
+
 describe('context validation', () => {
   it('validates compact IRI terms before or after their prefix', async () => {
     const prefix = {ex: 'https://example.org/'};
