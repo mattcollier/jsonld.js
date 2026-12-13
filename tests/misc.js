@@ -109,6 +109,53 @@ describe('createNodeMap', () => {
 describe('other toRDF tests', () => {
   const emptyRdf = [];
 
+  it('keeps later definitions and reverse edges in a named graph',
+    async () => {
+      const input = [{
+        '@id': 'urn:g',
+        '@graph': [
+          {'@id': 'urn:s', 'urn:p': [{'@id': '_:x'}, {'@id': 'urn:only'}]},
+          {'@id': '_:x', 'urn:label': [{'@value': 'late'}]},
+          {'@id': 'urn:s', '@reverse': {'urn:back': [{'@id': 'urn:only'}]}}
+        ]
+      }];
+      const actual = await jsonld.toRDF(input, {
+        skipExpansion: true, format: 'application/n-quads'
+      });
+      assert.strictEqual(actual, [
+        '<urn:only> <urn:back> <urn:s> <urn:g> .',
+        '<urn:s> <urn:p> <urn:only> <urn:g> .',
+        '<urn:s> <urn:p> _:b0 <urn:g> .',
+        '_:b0 <urn:label> "late" <urn:g> .',
+        ''
+      ].join('\n'));
+    });
+
+  it('preserves integer precision, explicit doubles and JSON strings',
+    async () => {
+      const xsd = 'http://www.w3.org/2001/XMLSchema#';
+      const input = [{'@id': 'urn:s', 'urn:p': [
+        {'@value': -42},
+        {'@value': Number.MAX_SAFE_INTEGER},
+        {'@value': Number('1000000000000000128')},
+        {'@value': 7, '@type': xsd + 'double'},
+        {'@value': '3.5', '@type': xsd + 'double'},
+        {'@value': 'text', '@type': '@json'},
+        {'@value': 'text', '@type': 'urn:custom'}
+      ]}];
+      const quads = await jsonld.toRDF(input, {skipExpansion: true});
+      assert.deepStrictEqual(quads.map(({object}) =>
+        [object.value, object.datatype.value]), [
+        ['-42', xsd + 'integer'],
+        ['9007199254740991', xsd + 'integer'],
+        ['1000000000000000128', xsd + 'integer'],
+        ['7.0E0', xsd + 'double'],
+        ['3.5E0', xsd + 'double'],
+        ['"text"', 'http://www.w3.org/1999/02/22-rdf-syntax-ns#JSON'],
+        ['text', 'urn:custom']
+      ]);
+    });
+
   it('sorts short and long property lists in the same lexical order',
     async () => {
       for(const count of [2, 8, 9]) {
