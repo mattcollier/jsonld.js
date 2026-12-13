@@ -592,6 +592,21 @@ describe('context validation', () => {
 });
 
 describe('property expansion', () => {
+  it('merges flat arrays from aliases without changing the input', async () => {
+    const input = {
+      '@context': {a: 'urn:p', b: 'urn:p', empty: 'urn:empty'},
+      a: [1, 2], b: [2, [3]], empty: []
+    };
+    const [node] = await jsonld.expand(input);
+    assert.deepStrictEqual(node, {
+      'urn:p': [1, 2, 2, 3].map(value => ({'@value': value})),
+      'urn:empty': []
+    });
+    node['urn:p'].push({'@value': 4});
+    assert.deepStrictEqual(input.a, [1, 2]);
+    assert.deepStrictEqual(input.b, [2, [3]]);
+  });
+
   it('keeps aliases, falsy values and warnings in mixed arrays', async () => {
     const events = [];
     const result = await jsonld.expand({
