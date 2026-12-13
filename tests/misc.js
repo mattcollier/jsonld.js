@@ -60,6 +60,37 @@ describe('merge tests', () => {
 
 describe('createNodeMap', () => {
   const doc = {"@id": "ex:1", "a:property": [{"@id": "ex:2"}]};
+  it('keeps distinct literals and references with the same text', async () => {
+    const values = [
+      {'@id': 'urn:x'},
+      {'@value': 'urn:x'},
+      {'@value': 'urn:x', '@language': 'en'},
+      {'@value': 'urn:x', '@language': 'fr'},
+      {'@value': 'urn:x', '@type': 'urn:type'},
+      {'@value': 'urn:x', '@index': 'first'}
+    ];
+    const map = await jsonld.createNodeMap({
+      '@id': 'urn:s', 'urn:p': [...values, ...values, ...values]
+    });
+    assert.deepStrictEqual(map['urn:s']['urn:p'], values);
+  });
+
+  it('includes earlier and recursively added values in duplicate checks',
+    async () => {
+      const input = [
+        {'@id': 'urn:s', 'urn:p': ['first']},
+        {'@id': 'urn:s', 'urn:p': [
+          'first', {'@id': 'urn:s', 'urn:p': ['nested']},
+          ...Array(16).fill('nested'), 'last'
+        ]}
+      ];
+      const map = await jsonld.createNodeMap(input);
+      assert.deepStrictEqual(map['urn:s']['urn:p'], [
+        {'@value': 'first'}, {'@id': 'urn:s'},
+        {'@value': 'nested'}, {'@value': 'last'}
+      ]);
+    });
+
   it('should create a flattened node hashmap', () => {
     const expected = {
       "ex:1": {
@@ -77,6 +108,26 @@ describe('createNodeMap', () => {
 
 describe('other toRDF tests', () => {
   const emptyRdf = [];
+
+  it('reports relative IRIs once per distinct item', async () => {
+    const events = [];
+    const values = [{'@value': 1}, {'@value': 2}, {'@value': 1}];
+    const dataset = await jsonld.toRDF([
+      {'@id': 'relative', 'urn:p': values},
+      {'@id': 'urn:s', relative: values}
+    ], {
+      skipExpansion: true,
+      eventHandler: ({event, next}) => {
+        events.push(event.code);
+        next();
+      }
+    });
+    assert.deepStrictEqual(dataset, []);
+    assert.deepStrictEqual(events, [
+      'relative subject reference', 'relative subject reference',
+      'relative predicate reference', 'relative predicate reference'
+    ]);
+  });
 
   it('should process with options and promise', done => {
     const p = jsonld.toRDF({}, {});
