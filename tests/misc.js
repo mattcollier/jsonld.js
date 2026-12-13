@@ -734,6 +734,30 @@ describe('loading multiple levels of contexts', () => {
 });
 
 describe('url tests', () => {
+  it('checks the entire IRI when cached strings collide', () => {
+    const {isAbsolute} = jsonld.url;
+    // Same length and last character, including invalid alternatives.
+    for(let i = 0; i < 3; ++i) {
+      assert(isAbsolute('https://example.org/a'));
+      assert(!isAbsolute('https://ex ample.orga'));
+      assert(!isAbsolute('1ttps://example.org/a'));
+      assert(isAbsolute('https://example.net/a'));
+      assert(!isAbsolute('https://example.net\u00a0a'));
+    }
+  });
+
+  it('preserves validation outside the IRI cache and for boxed values', () => {
+    for(const length of [11, 12, 256, 257]) {
+      const iri = 'urn:' + 'a'.repeat(length - 4);
+      assert(jsonld.url.isAbsolute(iri));
+      assert(!jsonld.url.isAbsolute(iri.slice(0, -1) + ' '));
+    }
+    const boxed = Object('urn:example:boxed');
+    assert(jsonld.url.isAbsolute(boxed));
+    boxed.toString = () => 'relative';
+    assert(!jsonld.url.isAbsolute(boxed));
+  });
+
   it('should detect absolute IRIs', done => {
     // absolute IRIs
     assert(jsonld.url.isAbsolute('a:'));
