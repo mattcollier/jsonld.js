@@ -296,6 +296,48 @@ describe('other fromRDF tests', () => {
   });
 });
 
+describe('inherited protected terms', () => {
+  async function makeContext() {
+    const initial = await jsonld.processContext(null, null);
+    const parent = await jsonld.processContext(initial, {
+      '@protected': true, a: 'urn:a'
+    });
+    return jsonld.processContext(parent, {'@protected': true, b: 'urn:b'});
+  }
+
+  it('isolates cloned flags before and after public access', async () => {
+    const ctx = (await makeContext()).clone();
+    const other = ctx.clone();
+    const flags = ctx.protected;
+    assert.deepStrictEqual(flags, {a: true, b: true});
+    assert.strictEqual(ctx.protected, flags);
+    delete flags.a;
+    assert.deepStrictEqual(other.protected, {a: true, b: true});
+    assert.deepStrictEqual(ctx.clone().protected, {b: true});
+    ctx.protected = {custom: false};
+    assert.deepStrictEqual(ctx.clone().protected, {custom: false});
+  });
+
+  it('rejects nullification and redefinition before reading flags',
+    async () => {
+      const ctx = (await makeContext()).clone();
+      await assert.rejects(jsonld.processContext(ctx, [null]),
+        error => error.details.code === 'invalid context nullification');
+      await assert.rejects(jsonld.processContext(ctx, {a: 'urn:changed'}),
+        error => error.details.code === 'protected term redefinition');
+      assert.deepStrictEqual(ctx.protected, {a: true, b: true});
+    });
+
+  it('retains protections in a new scope without changing the parent',
+    async () => {
+      const ctx = (await makeContext()).clone();
+      const child = await jsonld.processContext(ctx,
+        {'@protected': true, c: 'urn:c'});
+      assert.deepStrictEqual(child.protected, {a: true, b: true, c: true});
+      assert.deepStrictEqual(ctx.protected, {a: true, b: true});
+    });
+});
+
 describe('context validation', () => {
   it('validates compact IRI terms before or after their prefix', async () => {
     const prefix = {ex: 'https://example.org/'};
