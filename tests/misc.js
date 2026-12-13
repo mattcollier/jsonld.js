@@ -467,6 +467,77 @@ describe('type-scoped contexts across expansions', () => {
   });
 });
 
+describe('context serialization', () => {
+  const ContextResolver = require('../lib/ContextResolver');
+  const resolver = () => new ContextResolver({sharedCache: new Map()});
+
+  it('shares frozen keys without sharing independent resolver caches',
+    async () => {
+      let reads = 0;
+      const context = new Proxy(Object.freeze({
+        name: Object.freeze({'@id': 'urn:name'})
+      }), {
+        ownKeys(target) {
+          ++reads;
+          return Reflect.ownKeys(target);
+        }
+      });
+      const first = resolver();
+      const [resolved] = await first.resolve({context});
+      const initialReads = reads;
+      assert(initialReads > 0);
+      const [again] = await first.resolve({context: [context]});
+      const [independent] = await resolver().resolve({context});
+      assert.strictEqual(reads, initialReads);
+      assert.strictEqual(again, resolved);
+      assert.notStrictEqual(independent, resolved);
+      const [equal] = await first.resolve({
+        context: {name: {'@id': 'urn:name'}}
+      });
+      assert.strictEqual(equal, resolved);
+    });
+
+  it('rechecks mutable children and dynamic frozen properties', async () => {
+    const term = {'@id': 'urn:before'};
+    const contexts = [
+      {name: term},
+      Object.freeze({name: term}),
+      Object.freeze({
+        get name() {
+          return term['@id'];
+        }
+      }),
+      Object.freeze({toJSON: () => ({name: term['@id']})})
+    ];
+    for(const context of contexts) {
+      const current = resolver();
+      term['@id'] = 'urn:before';
+      const [before] = await current.resolve({context});
+      term['@id'] = 'urn:after';
+      const [after] = await current.resolve({context});
+      assert.notStrictEqual(before, after);
+    }
+  });
+
+  it('still rejects cycles before caching a frozen key', async () => {
+    const context = {};
+    context.self = context;
+    Object.freeze(context);
+    await assert.rejects(resolver().resolve({context}), TypeError);
+  });
+
+  it('separates the default processing mode from explicit modes', async () => {
+    const initial = mode => jsonld.processContext(null, null, {
+      processingMode: mode
+    });
+    for(const mode of [undefined, 'json-ld-1.0', 'json-ld-1.1']) {
+      const ctx = await initial(mode);
+      assert.strictEqual(ctx.processingMode, mode);
+      assert.strictEqual(await initial(mode), ctx);
+    }
+  });
+});
+
 describe('context validation', () => {
   it('validates compact IRI terms before or after their prefix', async () => {
     const prefix = {ex: 'https://example.org/'};
