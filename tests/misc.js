@@ -246,6 +246,64 @@ describe('other fromRDF tests', () => {
 });
 
 describe('property expansion', () => {
+  it('keeps scalar coercion and property-scoped defaults', async () => {
+    const input = {
+      '@context': {
+        '@language': 'en',
+        link: {'@id': 'urn:link', '@type': '@id'},
+        label: {'@id': 'urn:label', '@context': {'@language': 'fr'}},
+        data: {'@id': 'urn:data', '@type': '@json'}
+      },
+      link: 'urn:target', label: 'bonjour', data: false
+    };
+    assert.deepStrictEqual(await jsonld.expand(input), [{
+      'urn:link': [{'@id': 'urn:target'}],
+      'urn:label': [{'@language': 'fr', '@value': 'bonjour'}],
+      'urn:data': [{'@type': '@json', '@value': false}]
+    }]);
+  });
+
+  it('preserves order and language in mixed nested arrays', async () => {
+    const input = {
+      '@context': {v: 'urn:v', '@language': 'en'},
+      v: [false, null, 1, ['x', 'y'], {'@value': 3}]
+    };
+    assert.deepStrictEqual(await jsonld.expand(input), [{
+      'urn:v': [
+        {'@value': false}, {'@value': 1},
+        {'@language': 'en', '@value': 'x'},
+        {'@language': 'en', '@value': 'y'}, {'@value': 3}
+      ]
+    }]);
+  });
+
+  it('retains nested arrays inside a list container', async () => {
+    const input = {
+      '@context': {v: {'@id': 'urn:v', '@container': '@list'}},
+      v: [[1, 2], [3]]
+    };
+    assert.deepStrictEqual(await jsonld.expand(input), [{
+      'urn:v': [{'@list': [
+        {'@list': [{'@value': 1}, {'@value': 2}]},
+        {'@list': [{'@value': 3}]}
+      ]}]
+    }]);
+  });
+
+  it('reports each free-floating scalar under a graph alias', async () => {
+    const events = [];
+    const nodes = await jsonld.expand({
+      '@context': {g: '@graph', v: 'urn:v'}, g: [1, false, {v: 2}]
+    }, {
+      eventHandler: ({event, next}) => {
+        events.push(event.code);
+        next();
+      }
+    });
+    assert.deepStrictEqual(events, Array(2).fill('free-floating scalar'));
+    assert.deepStrictEqual(nodes, [{'urn:v': [{'@value': 2}]}]);
+  });
+
   it('re-expands earlier keys after a type scope change', async () => {
     const input = {
       '@context': {
