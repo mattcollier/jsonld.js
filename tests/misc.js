@@ -514,6 +514,64 @@ describe('type-scoped contexts across expansions', () => {
   });
 });
 
+describe('scalar property scopes within a type scope', () => {
+  const input = (vocab, scope) => ({
+    '@context': {
+      '@vocab': vocab,
+      T: {'@id': 'urn:T', '@context': {
+        purpose: {'@id': 'urn:purpose', '@type': '@vocab', '@context': scope}
+      }}
+    },
+    '@type': 'T', purpose: 'claim'
+  });
+
+  it('reuses a warm property scope without redefining terms', async () => {
+    const context = require('../lib/context');
+    const doc = input('urn:warm:', {claim: 'urn:assert'});
+    const expected = [{
+      '@type': ['urn:T'], 'urn:purpose': [{'@id': 'urn:assert'}]
+    }];
+    assert.deepStrictEqual(await jsonld.expand(doc), expected);
+    const original = context.createTermDefinition;
+    const terms = [];
+    try {
+      context.createTermDefinition = args => {
+        terms.push(args.term);
+        return original(args);
+      };
+      assert.deepStrictEqual(await jsonld.expand(doc), expected);
+      assert.deepStrictEqual(terms, []);
+    } finally {
+      context.createTermDefinition = original;
+    }
+  });
+
+  it('keeps inherited vocabularies separate across warm parents', async () => {
+    const scope = {claim: {'@type': '@id'}};
+    for(const vocab of ['urn:one:', 'urn:two:', 'urn:one:', 'urn:two:']) {
+      const [node] = await jsonld.expand(input(vocab, scope));
+      assert.deepStrictEqual(node['urn:purpose'], [{'@id': vocab + 'claim'}]);
+    }
+  });
+
+  it('preserves warnings on repeated scalar expansions', async () => {
+    const doc = input('urn:warn:', {'@language': 'not_valid'});
+    const expand = async () => {
+      const warnings = [];
+      await jsonld.expand(doc, {
+        eventHandler: ({event, next}) => {
+          warnings.push(event.code);
+          next();
+        }
+      });
+      return warnings;
+    };
+    const initial = await expand();
+    assert(initial.includes('invalid @language value'));
+    assert.deepStrictEqual(await expand(), initial);
+  });
+});
+
 describe('context serialization', () => {
   const ContextResolver = require('../lib/ContextResolver');
   const resolver = () => new ContextResolver({sharedCache: new Map()});
