@@ -109,6 +109,20 @@ describe('createNodeMap', () => {
 describe('other toRDF tests', () => {
   const emptyRdf = [];
 
+  it('sorts short and long property lists in the same lexical order',
+    async () => {
+      for(const count of [2, 8, 9]) {
+        const keys = ['z', 'a', '2', '10', 'A', 'é', 'abc', 'b', 'y']
+          .slice(0, count).map(key => 'urn:' + key);
+        const input = {'@id': 'urn:s'};
+        for(const key of keys) {
+          input[key] = 'value';
+        }
+        const quads = await jsonld.toRDF(input);
+        assert.deepStrictEqual(quads.map(q => q.predicate.value), keys.sort());
+      }
+    });
+
   it('reports relative IRIs once per distinct item', async () => {
     const events = [];
     const values = [{'@value': 1}, {'@value': 2}, {'@value': 1}];
