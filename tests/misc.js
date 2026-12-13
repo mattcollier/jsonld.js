@@ -592,6 +592,62 @@ describe('context validation', () => {
 });
 
 describe('property expansion', () => {
+  it('keeps aliases, falsy values and warnings in mixed arrays', async () => {
+    const events = [];
+    const result = await jsonld.expand({
+      '@context': {id: '@id', literal: '@value', p: 'urn:p'},
+      p: [{id: 'rel'}, {literal: false}, null, {id: '@reserved'}, {literal: 0}]
+    }, {
+      base: null,
+      eventHandler: ({event, next}) => {
+        events.push(event.code);
+        next();
+      }
+    });
+    assert.deepStrictEqual(result, [{
+      'urn:p': [
+        {'@id': 'rel'}, {'@value': false}, {'@id': null}, {'@value': 0}
+      ]
+    }]);
+    assert.deepStrictEqual(events, [
+      'relative @id reference', 'reserved @id value'
+    ]);
+  });
+
+  it('keeps explicit null language and direction apart from defaults',
+    async () => {
+      const result = await jsonld.expand({
+        '@context': {
+          '@language': 'fr', '@direction': 'rtl',
+          p: {'@id': 'urn:p', '@language': null, '@direction': null},
+          q: 'urn:q'
+        },
+        p: ['x', 'y'], q: ['z']
+      });
+      assert.deepStrictEqual(result, [{
+        'urn:p': [{'@value': 'x'}, {'@value': 'y'}],
+        'urn:q': [{'@value': 'z', '@language': 'fr', '@direction': 'rtl'}]
+      }]);
+    });
+
+  it('checks reverse maps and drops free-floating references', async () => {
+    for(const key of ['@id', '@value']) {
+      await assert.rejects(jsonld.expand({'@reverse': {[key]: 'urn:x'}}),
+        e => e.details.code === 'invalid reverse property map');
+    }
+    assert.deepStrictEqual(await jsonld.expand({'@id': 'urn:x'}), []);
+  });
+
+  it('preserves JSON literals with aliased types and values', async () => {
+    const result = await jsonld.expand({
+      '@context': {t: '@type', v: '@value', js: '@json', p: 'urn:p'},
+      p: {t: 'js', v: {items: [1, null]}}
+    });
+    assert.deepStrictEqual(result, [{
+      'urn:p': [{'@type': '@json', '@value': {items: [1, null]}}]
+    }]);
+  });
+
   it('keeps scalar coercion and property-scoped defaults', async () => {
     const input = {
       '@context': {
