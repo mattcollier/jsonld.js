@@ -296,6 +296,59 @@ describe('other fromRDF tests', () => {
   });
 });
 
+describe('context validation', () => {
+  it('validates compact IRI terms before or after their prefix', async () => {
+    const prefix = {ex: 'https://example.org/'};
+    const terms = {
+      'ex:p': {'@id': 'https://example.org/p', '@type': '@id'}
+    };
+    for(const context of [{...prefix, ...terms}, {...terms, ...prefix}]) {
+      const result = await jsonld.expand({
+        '@context': context, 'ex:p': 'urn:object'
+      });
+      assert.deepStrictEqual(result, [{
+        'https://example.org/p': [{'@id': 'urn:object'}]
+      }]);
+    }
+  });
+
+  it('rejects mismatched IRI mappings with a forward prefix', async () => {
+    await assert.rejects(jsonld.expand({
+      '@context': {'ex:p': 'urn:wrong', ex: 'https://example.org/'},
+      'ex:p': 'value'
+    }), error => error.details.code === 'invalid IRI mapping');
+  });
+
+  it('keeps protected terms introduced during scoped validation local',
+    async () => {
+      const result = await jsonld.expand({
+        '@context': {
+          T: {'@id': 'urn:T', '@context': {
+            '@protected': true, label: 'urn:inner'
+          }},
+          label: 'urn:outer'
+        },
+        label: 'outside'
+      });
+      assert.deepStrictEqual(result, [{'urn:outer': [{'@value': 'outside'}]}]);
+    });
+
+  it('replays warnings when a cached context precedes a new one', async () => {
+    const first = {'@reservedFirst': 'urn:first'};
+    await jsonld.expand({'@context': first});
+    const codes = [];
+    await jsonld.expand({
+      '@context': [first, {'@reservedSecond': 'urn:second'}], 'urn:p': 1
+    }, {
+      eventHandler: ({event, next}) => {
+        codes.push(event.details.term);
+        next();
+      }
+    });
+    assert.deepStrictEqual(codes, ['@reservedFirst', '@reservedSecond']);
+  });
+});
+
 describe('property expansion', () => {
   it('keeps scalar coercion and property-scoped defaults', async () => {
     const input = {
